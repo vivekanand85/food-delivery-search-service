@@ -1,0 +1,75 @@
+version: "3.8"
+
+services:
+
+  # ---------------------------
+  # Elasticsearch (single-node, dev mode)
+  # ---------------------------
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.15.3
+    container_name: es-search-service
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=false        # disables auth for local dev only
+      - "ES_JAVA_OPTS=-Xms512m -Xmx512m"     # keep heap small for laptop
+    ports:
+      - "9200:9200"
+      - "9300:9300"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -s http://localhost:9200/_cluster/health | grep -q '\"status\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------------------------
+  # Kibana — visual inspector for ES indices (very useful for ES beginners)
+  # ---------------------------
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.15.3
+    container_name: kibana-search-service
+    depends_on:
+      - elasticsearch
+    environment:
+      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+    ports:
+      - "5601:5601"
+
+  # ---------------------------
+  # Kafka — official Apache Kafka image, KRaft mode (no Zookeeper needed)
+  # ---------------------------
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: kafka-search-service
+    environment:
+      - KAFKA_NODE_ID=0
+      - KAFKA_PROCESS_ROLES=controller,broker
+      - KAFKA_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:9094
+      - KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9094
+      - KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      - KAFKA_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      - KAFKA_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      - KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1
+    ports:
+      - "9094:9094"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+
+  # ---------------------------
+  # Redis — autocomplete cache
+  # ---------------------------
+  redis:
+    image: redis:7.4-alpine
+    container_name: redis-search-service
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+
+volumes:
+  es_data:
+  kafka_data:
+  redis_data:
